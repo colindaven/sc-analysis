@@ -1,304 +1,221 @@
-# UNDER DEVELOPMENT !!!
+# sc-analysis
 
-# Preamble  
-  
-**At moment, the workflow is under development and only running and tested on RStudio server at Medizinische Hochschule Hannover (MHH)** 
-**The workflow is set up for the kosankem user on hpc-rc11 on HPC at MHH!**  
-**Before starting, see docs/Run_sc_analysis_workflow.docx (TO DO) for an instruction how to run the workflow!**(Includes installation documentation and instruction for usage)  
-  
-  
-  
-----------------------------------------------------------
-  
+**sc-analysis** is a modular R workflow for single-cell and single-nucleus RNA-seq analysis. It is built around Seurat and generates R Markdown/HTML reports, figures, and reusable analysis objects. The workflow targets 10x Genomics, Smart-seq/Smart-seq2, and other count-matrix inputs.
 
-# Table of contents
-* [Introduction](#introduction) 
-* [News](#news) 
-* [Workflow summary](#workflow_summary)
-* [Installation](#installation) 
-* [Quick start](#quick_start)
-* [Usage](#usage) 
-* [Output](#output) 
-* [Documentation](#documentation)
-* [Credits](#credits)
-* [Contributions and support](#contributions_and_support)
-* [Citation](#citation)
+> **Development status:** the upstream project describes itself as under development and reports testing on the Medizinische Hochschule Hannover (MHH) RStudio/HPC environment. The local installation instructions and Docker image here are portability aids, not a claim that every optional module has been validated in every environment. Validate workflows and results on representative data before production use.
 
-# Introduction
-<a name="introduction"/>
+## Contents
 
-**sc-analysis** is a bioinformatics analysis workflow for single-cell RNA-seq analysis. The workflow is based on Seurat and the scrnaseq workflow (status May 4, 2022; Code on Zenodo: https://zenodo.org/record/7849063) created from Dresden-concept Genome Center URL "https://genomecenter.tu-dresden.de". In addition, the workflow utilizes diverse R packages for data processing, visualization, and downstream analysis.   
+- [Workflow overview](#workflow-overview)
+- [Repository layout](#repository-layout)
+- [Requirements and dependencies](#requirements-and-dependencies)
+- [Installation](#installation)
+- [Configure an analysis](#configure-an-analysis)
+- [Run the workflow](#run-the-workflow)
+- [Inputs and outputs](#inputs-and-outputs)
+- [Docker](#docker)
+- [Troubleshooting](#troubleshooting)
+- [Acknowledgements and citation](#acknowledgements-and-citation)
 
-The workflow is composed of modules. While some modules execute core sc-RNA seq data processing steps, others modules are optional providing basic, supporting functionalities or allowing further specific downstream analyses, such as dataset mapping or trajectory analysis. Each module can be run from command line or R(Studio) using the respective 'run_'-scripts, but an R Shiny Web App is also available to provide a more user-friendly interface. For more information regarding the scope of each module, refer to the module descriptions below.  
-  
-![sc-analysis Workflow](./assets/sc-analysis_Workflow.jpg)  
-   
-The workflow is appicable to single cell and nuclei RNAseq data pre-processed via 10x Genomics or SmartSeq-2 or for other data that are represented by a simple table with transcript counts per gene and cell. Similarly, a Seurat object can be loaded to inspect the stored scRNA seq data and perform downstream analysis.  
+## Workflow overview
 
-Example reports for the test dataset '10x_pbmc_small_split2samples' can be found in the GitHub repository under output/Testdata.  
-  
-  
-# News
-<a name="news"/>
+Modules can be run sequentially or independently when their required input objects and parameters are available.
 
-**sc-analysis** workflow is under development.  
-  
-  
-# sc-analysis Workflow summary
-<a name="workflow_summary"/>
+| Module | Purpose |
+| --- | --- |
+| `qc` | Explore data quality, filtering thresholds, covariates, batch effects, and normalization choices. |
+| `pre-processing` | Filter and normalize data, combine samples, reduce dimensions, cluster, and export data. |
+| `cluster_analysis` | Assess clusters, identify marker genes, perform functional enrichment, and annotate cell types (including SingleR). |
+| `dataset_mapping` | Map annotations from a reference Seurat object onto a query dataset. |
+| `cell_annotation_clustifyr` | Annotate clusters with clustifyr and a selected reference. |
+| `ccc_analysis` | Infer cell-cell communication using LIANA methods. |
+| `contamination_removal` | Estimate/remove ambient RNA from Cell Ranger data with SoupX. |
+| Reference/test-data utilities | Download gene annotation or example datasets, and generate annotation references. |
+| `inspect_rds` | Inspect an RDS object and generate plots for downstream investigation. |
 
-The workflow comprises different modules that can be run sequentially or independently as long as the required data input and object structure is provided. The modules are categorized into 'Pre-processing core modules', 'Downstream analysis', and 'Supporting functionalities' modules.  
-  
-## Pre-processing core modules
-Core modules perform substantial scRNA seq data pre-processing steps, allowing quality estimationn and guided desicion making for algorithm selection and parameter setting in an iterative process. Hence, although the modules can be run independent of each other, a subsequent conduction of the core modules is recommended to acertain appropriate quality assesment and pre-processing performance.
+Compositional, differential-expression, and trajectory analyses are mentioned in the upstream README as TODO or may be incomplete. Check the current scripts and dependencies before relying on them.
 
-### Module: qc
-Core module to estimate cell quality and filter parameter, and - on downsampled data - investigate covariants, evaluate batch effects, and define normalisation, scaling, and sample combination strategy as well as number of principle components to use. This module is for quality assessment only, it does not output processed data! 
-* Read data
-   * Read gene annotation
-   * Read scRNA-seq data
-* Quality control
-   * Determining filter thresholds
-   * Genes with highest expression
-* Normalization and scaling
-   * Variable genes
-   * Relative log expression
-* Investigating covariants
-   * Dimensional reduction
-   * Principal component analysis
-   * Feature plots
-   * Cell Cycle Effect
-   * Expression of apoptosis related genes
-* Batch correction
-* Determinig dimensionality of the dataset
-  
-### Module: pre-processing
-Core module to perform filtering, normalization, scaling, and sample combination as well as dimensional reduction and clustering. The output contains visualisations to determine quality of filtered data and suitablility of chosen normalisation, and scaling, sample combination method as well as clustering tree and UMAP plots to determine appropriate cluster resolution. The pre-processing module generates a rds object that can be loaded as input into the cluster_analysis. 
-* Read data
-   * Read gene annotation
-   * Read scRNA-seq data
-* Pre-processing
-   * Quality control (of filtered dataset)
-   * Normalisation
-   * Combine dataset
-   * Scaling
-   * Dimensional reduction
-   * Batch effects
-* Clustering
-   * Clustering tree
-   * Visualisation with UMAP
-* Data export
+## Repository layout
 
+| Path | Description |
+| --- | --- |
+| `app.R` | Shiny interface for selecting a module and entering parameters. |
+| `scripts/run_*.R` | Command-line/RStudio launch scripts for individual analyses. |
+| `scripts/` | Module implementations, including R Markdown reports and helper scripts. |
+| `R/` | Shared analysis, annotation, BioMart, I/O, plotting, and utility functions. |
+| `config/` | Startup, runtime configuration, standard parameters, and parameter collection. |
+| `basic_settings.R` | Required project/data/reference settings for scripted runs. |
+| `advanced_settings.R` | Optional overrides for filtering, normalization, integration, clustering, annotation, and output. |
+| `env/basic/renv.lock` | Detailed R package lockfile (R 4.2.1 / Bioconductor 3.16). |
+| `env/basic/requirements.txt` | Pinned Python dependencies used through reticulate. |
+| `env/basic/installation_basic_renv.R` | Historical environment setup recipe; paths in it refer to MHH HPC and should not be run unchanged. |
+| `output/` | Example output and the default destination for generated results. |
+| `docs/` | Style guide and handout scripts for downstream investigation. |
 
-### Module: cluster_analysis
-Core module to evaluate and analyse cell clusters, including cluster QC, identification of marker genes, and cell type annotation. The cluster_analysis module generates a rds object on which further downstream analysis can be performed. 
-* Read data
-   * Read gene annotation
-   * Read scRNA-seq data
-* Clustering
-   * Visualisation with UMAP
-   * Cluster QC
-   * Cell Cycle Effect
-   * Distribution of cells in clusters
-   * Fraction of clusters per sample
-   * Assessing cluster separation
-* Marker genes
-   * Table of top marker genes
-   * Visualisation of top marker genes
-   * Expression per cluster per sample
-   * Functional enrichment analysis  
-* Cell type annotation with SingleR
-   * Annotation of single cells
-   * Annotation diagnostics
-   * Annotation of clusters
-   * Fraction of sample per cell type
-   * Fraction of cell types per sample
-* Data export
+## Requirements and dependencies
 
+### Runtime versions and lockfiles
 
+The checked-in detailed environment metadata records **R 4.2.1**, **Bioconductor 3.16**, and **Python 3.8.10**. These versions are the closest match to the recorded environment. Use `env/basic/renv.lock` for the project R dependencies: the top-level `renv.lock` is only a small/incomplete lockfile. The Python dependency pins are in `env/basic/requirements.txt`.
 
+### R dependencies
 
-## Downstream analysis
+R packages are managed with `renv`. The locked package set includes (among many transitive dependencies) Seurat 5, tidyverse, patchwork, biomaRt, glmGamPoi, DoubletFinder, R Markdown/Shiny tooling, SingleR/celldex/scran, clustifyr, LIANA, and optional trajectory/differential-expression packages. Exact package versions and sources (CRAN, Bioconductor, and GitHub) are recorded in `env/basic/renv.lock`; the original install recipe is `env/basic/installation_basic_renv.R`.
 
-### Module: dataset_mapping
-Single cell transcriptomes can be difficult to annotate without extensive knowledge of the underlying biology. Hence, the biological knowledge (defined marker genes and cluster identities) can be propagated from a previously annotated dataset to the test dataset in an automated manner and aid in cluster identification. 
-This module maps the cluster annotations from a reference dataset onto the query dataset. Reference and query dataset both need to be provided as Seurat objects.
+### Python dependencies
 
-### Module: cell_annotation_clustifyr
-This module performs cluster annotation via clustifyr with reference datasets from clustifyrdatahub or ucsc.
+The pinned Python environment includes `anndata`, `numpy`, `pandas`, `scipy`, `h5py`, `igraph`, and `leidenalg`, along with supporting libraries. Reticulate expects a virtual environment at `env/basic/virtualenvs/r-reticulate` by default. Install the requirements into this environment, not into an unrelated system Python.
 
+### Operating-system dependencies
 
-### Module: ccc_analysis
-Cell-cell communication (CCC) is a process by which cells react to stimuli during many biological processes. This module utilizes the LIANA tool to infer ligand-receptor interactions between cell types by running multiple CCC inference methods using a consensus resource and combines the results.
+On Linux, package installation may compile native code. A compiler toolchain and development libraries for curl, SSL, XML, font rendering, graphics, compression, and HDF5 are typical requirements. The Dockerfile provides a baseline; depending on packages and modules used, further system libraries may be required.
 
-### Module: compositional_analysis (TO DO)
+## Installation
 
-### Module: deg_analysis (TO DO)
+### 1. Clone the repository
 
-### Module: trajectory_analysis (TO DO)
+```sh
+git clone https://github.com/colindaven/sc-analysis.git
+cd sc-analysis
+```
 
+Run commands from the repository root because the startup scripts source files using relative paths.
 
+### 2. Install and restore the R environment
 
-## Supporting functionalities
+Install R 4.2.1 and the OS development libraries needed to compile packages. Install `renv` and restore the dedicated environment:
 
-### Module: references_download
-Module to download reference genome from ENSMBL via BioMart data mining tool.
+```sh
+Rscript -e 'install.packages("renv", repos = "https://cloud.r-project.org")'
+Rscript -e 'renv::restore(project = "env/basic", prompt = FALSE)'
+```
 
-### Module: test_datasets_download
-Module to download test datasets. Test datasets are automatically stored in the appropriate format within the data folder. 
-* download_10x_pbmc_1k_healthyDonor_v3Chemistry
-* download_10x_pbmc_5k_protein
-* download_10x_pbmc_hto_GSE108313
-* download_10x_pbmc_small_split2samples
-* download_10x_SmartSeq2_pbmc_GSE132044
+The initial restore requires network access to CRAN, Bioconductor, and GitHub sources. If a package fails with a missing header/library, install the operating-system development package named in the error and retry. The full environment can take a long time and use substantial disk space.
 
-### Module: inspect_rds
-Module to load and inspect generated object before further downstream analysis. Moreover, the script generates a lists of plots that can be displayed or saved in the desired size and resolution.
+### 3. Install Python and reticulate dependencies
 
-### Module: generate_clustifyr_reference
-Module to generate clustifyr reference from a chosen dataset that has to be downloaded beforehand from ucsc.
+Use Python 3.8.10 for the closest match to the recorded environment. Make the expected virtual environment and install the pinned packages. For example, with `python3.8` available:
 
-### Module: hto_demultiplexing (TO INCLUDE)
+```sh
+python3.8 -m pip install --user virtualenv
+python3.8 -m virtualenv env/basic/virtualenvs/r-reticulate
+./env/basic/virtualenvs/r-reticulate/bin/python -m pip install --upgrade pip setuptools wheel
+./env/basic/virtualenvs/r-reticulate/bin/python -m pip install -r env/basic/requirements.txt
+```
 
-### Module: contamination_removal
-Estimation and removal of ambient mRNA contamination in droplet based single cell RNA-seq data (here specifically 10x Genomics cellranger output) utilizing SoupX R package. 
+The requirements file has historically included a `pkg_resources==0.0.0` placeholder that may not be installable as a standalone distribution. If pip fails specifically on that entry, install the other pinned requirements after omitting that line; `pkg_resources` is supplied by `setuptools` in supported environments.
 
+The project startup selects `env/basic/virtualenvs/r-reticulate`. Verify which interpreter R uses:
 
+```sh
+Rscript -e 'reticulate::use_virtualenv("env/basic/virtualenvs/r-reticulate", required = TRUE); reticulate::py_config()'
+```
 
-# Installation
-<a name="installation"/>
+If you choose a different Python path or version, update startup configuration consistently and validate Python-backed modules.
 
-TO DO
-Set config
-  
-# Quick start
-<a name="quick_start"/>
+### 4. Configure the repository path
 
-Each module can be run from command line or R(Studio) using the respective 'run_'-scripts, but an R Shiny Web App is also available to provide a more user-friendly interface.
+`config/tool_path_configuration.R` uses `SCANALYSIS_PATH` if set, otherwise the current working directory. When running locally, start in the repository root or set an absolute path:
 
-The repository provides download scripts for several useful test dataset that you can use to get to know the functionality of the workflow. To test the workflow using a test dataset, start with the qc and/or pre-processing analysis first, followed by the cluster-analysis module. This will generate the needed Seurat object on which further downstream analysis can be performed (see workflow diagram above).  
-The workflow is inialised for test dataset '10x_pbmc_small_split2samples'. To run the workflow for another than the initial dataset, you need to select the respective data in the 'basic_settings.R' or via R Shiny Web App. 
+```sh
+export SCANALYSIS_PATH="$(pwd)"
+```
 
-  
-## Run sc-analysis workflow from command line or R(Studio)
-1) Set parameter values in basic_settings.R (required) and advanced_settings.R (optional if diverging from standard settings). Both setting scripts need to be located in the main /sc-analysis directory.  
-  
-2) Respective 'run_'-scripts are located within the /sc-analysis/scripts sub-directory.  
-   a) In RStudio:  
-      - Set working directory to /sc-analysis  
-	  - Open respective 'run_'-scripts    
-	  - Source respective script `source ./scripts/<run_script_name.R>`   
-   b) Command line:  
-      - Move into /sc-analysis directory 
-	  - Run respective script `Rscript --vanilla ./scripts/<run_script_name.R>`
-  
-## Run sc-analysis workflow via R Shiny Web App
-1) Open app.R in RStudio.
-2) Run App.
-3) Select analysis type.
-4) Set parameter values, including advanced parameter settings if diverging from standard settings.
-5) Click the Run analysis button and wait until analysis is completed. 
-  
+The default basic and advanced settings paths are resolved relative to the repository. You may set `path_to_basic_settings` and `path_to_advanced_settings` in `config/tool_path_configuration.R` to use alternate settings files. The historical MHH path is no longer required by this fork.
 
-  
-# Usage
-<a name="usage"/>
-TO DO
-  
-## Data input
-TO DO
-### Count matrix  
-### test dataset 
-### rds object 
+## Configure an analysis
 
-### Test dataset
+Edit `basic_settings.R` for the required project-specific values. The file is sourced as R code and sets values on the shared `param` list.
 
-### Gene annotation reference
-For some modules, gene annotation including Ensembl IDs, gene symbols, Entrez Ids, and Seurat gene names have to be loaded. By setting species (a basic parameter) and annot_version (advanced parameter), the references_download module automatically generates the required gene annotation file and the file with cell cycle genes needed for CellCycleScoring within the 'reference' folder.  
-Default is Ensembl release 98 which corresponds to 2020-A reference package of 10x Genomics Cell Ranger Ensembl release 110 which corresponds to 2024-A reference package of 10x Genomics Cell Ranger.
-ATTENTION: Translation cc genes between human and mouse does not work for version >105 (https://github.com/grimbough/biomaRt/issues/66). However, cylce gene annotation file generated using version 105 can be used instead. 
-  
-Alternatively, gene annotation file (advanced parameter 'file_annot') and cell cylce gene annotation file (advanced parameter 'file_cc_genes') can be loaded from a pre-prepared reference file.  
+| Setting | Meaning |
+| --- | --- |
+| `param$project_id` | Project label used to name output directories and reports. |
+| `param$data` | Path to an existing Seurat/object RDS file; use `NULL` for count matrices or test data. |
+| `param$download_test_datasets` | Test dataset identifier; automatic loading is currently intended mainly for 10x data. |
+| `param$path_data` | Data frame with `name`, `type`, and `path` for every input sample. Types include `10x` and `Smartseq`. |
+| `param$species` | Reference species, typically `human` or `mouse`. |
+| `param$sender`, `param$receiver` | Sender and receiver cell-type names for CCC analysis. |
+| `param$refdata` | Reference RDS path for dataset mapping. |
+| `param$clustifyr_ref`, `param$cluster_col_clustifyr` | clustifyr reference and annotation column. |
+| `param$cellranger_samples` | Cell Ranger output directories for contamination removal. |
 
-  
-## Parameter settings
-TO DO
-  
-A set of standard parameter settings is automatically loaded.  
+Example count-matrix configuration:
 
-### Basic parameter settings 
-basic_settings.R (required)  
-<details>
-<summary>List of all basic parameters</summary>
+```r
+param$path_data <- data.frame(
+  name = c("sample1", "sample2"),
+  type = c("10x", "10x"),
+  path = c("/data/sample1/filtered_feature_bc_matrix",
+           "/data/sample2/filtered_feature_bc_matrix")
+)
+```
 
-**project_id:** Set project name  
-**species:** Set species e.g. "human" or "mouse"  
-**data:** Set path to rds object (NULL if download_test_datasets or path_data selected)  
-**download_test_datasets:** Set name of test dataset included in './modules/download_test_datasets/' e.g. "download_10x_pbmc_small_split2samples" (NULL if data or path_data selected)  
-**path_data:** Data frame of sample names, type, and path to folder with count matrix (NULL if download_test_datasets or data selected)  
-**sender:** Set sender cell types for CCC analysis
-**receiver**: Set receiver cell types for CCC analysis
-  
-TO DO
-</details>
+Adjust names, types, and paths to your input layout. For Smart-seq, consult the relevant reader under `scripts/read_data/` for the expected files. Dataset mapping requires both query and reference Seurat objects.
 
-### Advanced parameter settings  
-advanced_settings.R (optional if diverging from standard settings)  
-<details>
-<summary>List of all advanced parameters</summary>
+`advanced_settings.R` contains optional overrides for cell/feature filtering, normalization (`RNA` or `SCT`), cell-cycle correction, sample integration, dimensionality reduction, clustering, marker thresholds, enrichment databases, colors, and dataset mapping. Leave values `NULL` to retain standard values where appropriate. Check the selected module's script/report to see which options it consumes.
 
-TO DO
-</details>
+Gene annotation can be fetched for the selected species/version or supplied with `file_annot` and `file_cc_genes`. The settings comments warn that mouse cell-cycle gene translation is problematic for Ensembl versions greater than 105.
 
+## Run the workflow
 
-# Output
-<a name="output"/>
-The core modules as well as the modules for downstream analysis generate RMarkdown reports in html format with comprehensive visualisations, tables, and documentation describing the analysis steps and results.  
-By default, the output in the 'output' folder. Within this folder, the workflow creates a project folder with the project_id as name and for each executed module a subfolder carrying the names of the respective module.  
-The output varies depending on the module. However, most modules generate the following output data:  
+### Command line or RStudio
 
-* RMarkdown report (html format) with: 
-   * Results and descriptions
-   * Parameter table
-   * Software versions
-   * Credits and References
-* data folder with: 
-   * Seurat object
-   * Anndata object  
-   * Input files for 10x Genomics Loupe Browser
-   * Count matrix files
-   * Cell metadata file
-   * Other output files (e.g. respective tables or plots) 
-* figures folder with all plots in png, svg, and tiff format 
+Configure `basic_settings.R` and `advanced_settings.R`, then run a module launcher from the repository root. Examples:
 
-  
-# Documentation 
-<a name="documentation"/>
+```sh
+Rscript --vanilla scripts/run_qc.R
+Rscript --vanilla scripts/run_pre-processing.R
+```
 
-The workflow is tested with datasets of up to 15 samples with in total over 46000 cells. 
-  
-Comprehensive documentation can be found in the `docs/` directory:
- 
-[Installation](docs/...)   
-[Running the workflow](docs/...)   
+Other launchers include `run_cluster_analysis.R`, `run_dataset_mapping.R`, `run_ccc_analysis.R`, `run_contamination_removal.R`, `run_generate_reference.R`, `run_inspect_rds.R`, `run_pseudotime_analysis.R`, `run_reference_download.R`, `run_test_dataset_download.R`, and `run_cell_annotation_clustifyr.R`. Verify a launcher and its underlying module exist and are current before use. In RStudio, open the relevant runner and source it with the repository root as the working directory.
 
-The folder also contains some handout-scripts for subsequent data investigation and visualiation in RStudio on local computers with less computational power. These scripts are specifically useful and designed to generate plot for publications tailored to the user's preferences, such as color scheme or size. 
+The launchers read the shared settings files; they are not generally standalone commands that accept all inputs on the command line.
 
+### Shiny interface
 
-  
-# Credits
-<a name="credits"/>
+After installing the environments, start the app from the repository root:
 
-The workflow is based on the scrnaseq workflow (status May 4, 2022; Code on Zenodo: https://zenodo.org/record/7849063) developed by [Katrin Sameith](https://github.com/ktrns) and [Andreas Petzold](https://github.com/andpet0101) at the [Dresden-concept Genome Center (Dresden, Germany)](https://genomecenter.tu-dresden.de/about-us).
-The workflow is based on the [Seurat](https://satijalab.org/seurat/) package and the vignettes were used as templates. Further packages and vignettes utilized for generating downstream analysis modules include [Liana](https://saezlab.github.io/liana/articles/liana_tutorial.html), [Clustifyr](https://rnabioco.github.io/clustifyr/articles/clustifyR.html), [clustree](https://cran.r-project.org/web/packages/clustree/vignettes/clustree.html), [SingleR](https://www.bioconductor.org/packages/devel/bioc/vignettes/SingleR/inst/doc/SingleR.html), and [SoupX](https://cran.r-project.org/web/packages/SoupX/vignettes/pbmcTutorial.html). 
-Many thanks to all who have contributed.
+```sh
+R -e 'shiny::runApp("app.R", host = "0.0.0.0", port = 3838)'
+```
 
-  
-# Contributions and Support
-<a name="contributions_and_support"/>
+Open <http://localhost:3838>, choose an analysis, fill in required data/reference values, optionally expand advanced settings, and click **Run analysis**. The app runs analyses synchronously: wait for completion before closing it. For count matrices, provide a sample name, type, and matrix folder for each sample.
 
-  
-# Citation
-<a name="citation"/>
+The app lists several example options, including PBMC 10x 1k/5k, HTO, Smart-seq2, and `10x_pbmc_small_split2samples`.
 
-If you use this workflow to analyse your data, please cite it by mentioning the Research Core Unit Genomics (RCUG) of Hannover Medical School "https://www.mhh.de/en/genomics".
+## Inputs and outputs
+
+Input modes include an existing RDS object, count matrices, and supported downloaded test datasets. Individual modules have additional requirements; consult scripts and R Markdown files under `scripts/`.
+
+Outputs are written to `output/<project_id>/` by default, with module-specific directories for report-based analyses. Depending on the module, results may include HTML reports, figures, Seurat/AnnData objects, count matrices, cell metadata, Loupe-compatible exports, tables, and plots. Data and output directories can grow substantially; provision storage and keep backups outside the container.
+
+## Docker
+
+The Dockerfile is an experimental container setup based on the recorded R runtime. It installs native build dependencies, restores `env/basic/renv.lock`, creates the reticulate virtual environment, and starts the Shiny app. Building the image requires network access and can take a long time and considerable disk space. The lockfile records Python 3.8.10, while the Docker base image's system Python may be a different patch/minor version; validate Python-dependent features.
+
+```sh
+docker build -t sc-analysis .
+docker run --rm -p 3838:3838 \
+  -v "$(pwd)/data:/opt/sc-analysis/data" \
+  -v "$(pwd)/output:/opt/sc-analysis/output" \
+  sc-analysis
+```
+
+Open <http://localhost:3838>. Configure the settings before running. Any data paths in settings must resolve inside the container; mount input folders and use their container paths. The Docker image cannot access host paths unless they are mounted. This is a starting point and has not been validated across all optional modules; add system dependencies as needed.
+
+## Troubleshooting
+
+- **Startup cannot find files:** run from the repository root and check `SCANALYSIS_PATH`.
+- **R package build fails:** restore `env/basic` and install the missing OS development headers/libraries indicated in the error. Do not restore from the small top-level `renv.lock`.
+- **Python package install fails on `pkg_resources`:** omit that placeholder line from the pip install input; install/upgrade setuptools and the other pinned packages.
+- **Reticulate selects another Python:** make sure the expected virtualenv exists and inspect `reticulate::py_config()`.
+- **Input paths fail in Docker:** use paths visible inside the container and mount host directories to those paths.
+- **Slurm/HPC configuration:** `config/configuration.R` attempts to read Slurm node information. On non-Slurm hosts it falls back to local resource defaults; adjust those settings if you need different memory/CPU limits.
+- **High memory/disk use:** integration and downstream analysis can be resource-intensive. Start with a smaller test dataset and scale resources as needed.
+- **Version differences:** use locked R/Python versions for closest reproducibility; upgrades require validation.
+
+The workflow is under development, and no general test suite is documented. Validate outputs against known data before relying on them.
+
+## Acknowledgements and citation
+
+The workflow builds on the Seurat ecosystem and the `scrnaseq` workflow (Zenodo record 7849063), and incorporates additional R, Bioconductor, and GitHub packages. If you use it, please acknowledge the Research Core Unit Genomics at Hannover Medical School: <https://www.mhh.de/en/genomics>. Consult module reports and package documentation for method-specific citations. The repository is licensed under the MIT License.
